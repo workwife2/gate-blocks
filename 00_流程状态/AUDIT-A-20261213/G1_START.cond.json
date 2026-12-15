@@ -1,0 +1,355 @@
+{
+  "gate": "G1_START",
+  "version": "1.0-wired",
+  "status": "已接线：g1_start.py v1.2.0 读这份卡判。改 range 里的值就是改判据，代码不用动。",
+  "source": {
+    "file": "05_自动化/gates/g1_start.py",
+    "version_in_code": "1.2.0",
+    "lines": "62-177 (check)",
+    "captured_at": "2026-12-13T19:12+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "开工前要有一次有效的放行",
+  "compose": {
+    "mode": "all",
+    "note": "全过才过 = 每条各划一段区间，能过的区域是它们叠在一起的那一块。可改 any / at_least(n)。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "凭证文件根本不存在时给 3（未接入），不是 1（不通过）。这两种不能混成一种。"
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 102,
+      "name": "凭证必填字段齐全",
+      "measure": {
+        "kind": "object_keys",
+        "src": "{{凭证文件}}"
+      },
+      "range": {
+        "kind": "contains_all",
+        "value": [
+          "card_id",
+          "card_version",
+          "card_path",
+          "card_sha256",
+          "decision_id",
+          "decision_path",
+          "decision_sha256",
+          "repo_root",
+          "action",
+          "result"
+        ]
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "evidence_gap": "现在只往 reasons 里塞一句话，结果里没有哪个键存着缺了哪几项"
+    },
+    {
+      "id": "C2",
+      "line": 108,
+      "name": "放行里写的卡文件在盘上",
+      "measure": {
+        "kind": "exists",
+        "path": "{{凭证.card_path}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": true
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "evidence_gap": "没落字段，只有路径清单 measured.looked",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{凭证.card_path}}",
+        "note": "凭证没写卡路径时，这条不适用（缺字段由 C1 拦）"
+      }
+    },
+    {
+      "id": "C3",
+      "line": 115,
+      "name": "卡没被换过（重算哈希 == 登记值）",
+      "measure": {
+        "kind": "sha256_file",
+        "path": "{{凭证.card_path}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": "{{凭证.card_sha256}}"
+      },
+      "on_fail": "block",
+      "evidence": "measured.card_sha256_actual / measured.card_sha256_registered（盘上只存了前 16 位）",
+      "when": {
+        "kind": "all",
+        "items": [
+          {
+            "kind": "nonempty",
+            "src": "{{凭证.card_path}}"
+          },
+          {
+            "kind": "exists",
+            "path": "{{凭证.card_path}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "C4",
+      "line": 122,
+      "name": "放行里写的裁决文件在盘上",
+      "measure": {
+        "kind": "exists",
+        "path": "{{凭证.decision_path}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": true
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "evidence_gap": "没落字段",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{凭证.decision_path}}",
+        "note": "缺字段由 C1 拦"
+      }
+    },
+    {
+      "id": "C5",
+      "line": 128,
+      "name": "裁决没被改过（重算哈希 == 登记值）",
+      "measure": {
+        "kind": "sha256_file",
+        "path": "{{凭证.decision_path}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": "{{凭证.decision_sha256}}"
+      },
+      "on_fail": "block",
+      "evidence": "measured.decision_sha256_actual（只存了实际值，没存登记值，事后不好对照）",
+      "when": {
+        "kind": "all",
+        "items": [
+          {
+            "kind": "nonempty",
+            "src": "{{凭证.decision_path}}"
+          },
+          {
+            "kind": "exists",
+            "path": "{{凭证.decision_path}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "C6",
+      "line": 133,
+      "name": "放行是在本项目开的",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.repo_root}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": "{{--root}}"
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "loose_spot": "只在 repo_root 非空时才比；空值靠 C1 拦，但这条自己不兜",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{凭证.repo_root}}",
+        "note": "空值时这条不判；要不要改成空值也算不过，见 open_decisions"
+      }
+    },
+    {
+      "id": "C7",
+      "line": 139,
+      "name": "凭证属于当前任务，不是别的卡",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.card_id}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": "{{--task}}"
+      },
+      "on_fail": "block",
+      "evidence": "measured.card_id",
+      "loose_spot": "只在给了 --task 时判；不给 --task 这条不生效",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{--task}}",
+        "note": "没给 --task 时这条不生效"
+      }
+    },
+    {
+      "id": "C8",
+      "line": 144,
+      "name": "卡路径在项目根之内",
+      "measure": {
+        "kind": "abs_path",
+        "src": "{{凭证.card_path}}"
+      },
+      "range": {
+        "kind": "under",
+        "value": "{{root}}"
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "evidence_gap": "没落字段，只看得出对比结果看不出来比的是哪两个路径",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{凭证.card_path}}"
+      }
+    },
+    {
+      "id": "C9",
+      "line": 146,
+      "name": "裁决路径在项目根之内",
+      "measure": {
+        "kind": "abs_path",
+        "src": "{{凭证.decision_path}}"
+      },
+      "range": {
+        "kind": "under",
+        "value": "{{root}}"
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "evidence_gap": "同上",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{凭证.decision_path}}"
+      }
+    },
+    {
+      "id": "C10",
+      "line": 151,
+      "name": "凭证带 run_id",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.run_id}}"
+      },
+      "range": {
+        "kind": "nonempty",
+        "value": true
+      },
+      "on_fail": "block",
+      "evidence": "measured.run_id"
+    },
+    {
+      "id": "C11",
+      "line": 154,
+      "name": "凭证钉在本次运行上",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.run_id}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": "{{本次 run_id}}"
+      },
+      "on_fail": "block",
+      "evidence": "measured.run_id",
+      "loose_spot": "只在本次 run_id 能算出来时才比；算不出（没给 --run-dir 又没给 --task）这条不生效",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{本次 run_id}}",
+        "note": "算不出本次 run_id 时这条不生效"
+      }
+    },
+    {
+      "id": "C12",
+      "line": 160,
+      "name": "凭证写了 issuer（谁放的）",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.issuer}}"
+      },
+      "range": {
+        "kind": "nonempty",
+        "value": true
+      },
+      "on_fail": "block",
+      "evidence": "measured.issuer"
+    },
+    {
+      "id": "C13",
+      "line": 162,
+      "name": "issuer 不是「待填」占位",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.issuer}}"
+      },
+      "range": {
+        "kind": "not_prefix",
+        "value": "待填"
+      },
+      "on_fail": "block",
+      "evidence": "measured.issuer"
+    },
+    {
+      "id": "C14",
+      "line": 165,
+      "name": "action 是 START",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.action}}"
+      },
+      "range": {
+        "kind": "in",
+        "value": [
+          "START"
+        ]
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "gap_to_decide": "代码写的是「不在 {空, 空串, START} 里才拦」。空值那两个分支被 C1 先拦了、走不到，所以现在不构成漏洞，只是两段死分支。卡里按你要的严格写成只认 START —— 要不要真收紧，你定。"
+    },
+    {
+      "id": "C15",
+      "line": 167,
+      "name": "result 是 PASS",
+      "measure": {
+        "kind": "string",
+        "src": "{{凭证.result}}"
+      },
+      "range": {
+        "kind": "in",
+        "value": [
+          "PASS"
+        ]
+      },
+      "on_fail": "block",
+      "evidence": null,
+      "gap_to_decide": "同 C14：代码里也有两段走不到的空值分支。卡里按严格写成只认 PASS。"
+    }
+  ],
+  "why_these_six_kinds": {
+    "note": "六种写法覆盖现在全部 15 条，多的写不进去。写不进去正是边界。",
+    "forms": [
+      "有 / 没有 —— exists",
+      "落在集合 —— in / equals / not_prefix",
+      "重算哈希 == 登记 —— sha256_file + equals",
+      "在某个目录底下 —— under",
+      "非空且不是占位 —— nonempty",
+      "数值或时间落在区间 —— between（闸1 现在用不到，以后文件多大、跑多久、金额多少用它）"
+    ]
+  },
+  "not_measurable": [
+    "「这句裁决在道理上站不站得住」—— 没有可读的变量",
+    "「AI 有没有认真做这次活」—— 两次跑读不出同一个值",
+    "「这个放行该不该给」—— 这是人的判断，不是盘上的事实"
+  ],
+  "open_decisions": [
+    "C1/C2/C4/C8/C9/C14/C15 现在说不出证据字段，要不要补 measured 里的键",
+    "C6/C7/C11 都是「有条件才判」，不满足前提时静默放行 —— 要不要改成不满足前提也算不过",
+    "compose 现在是 all，要不要留 any / at_least 的口子"
+  ]
+}

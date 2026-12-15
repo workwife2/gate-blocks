@@ -1,0 +1,7 @@
+{
+  "_说明": "无人值守返工闭环的执行体配置（可选文件）。cmd 留空时 repair_loop 会明确报 env_failed / LOOP_EXIT=5，绝不冒充改过。填法：把你家执行体的【非交互模式】整条命令写进来；命令里的 {prompt} 在运行时替换成待修单提示词路径，{root} 替换成项目根。不想改文件，也可以设环境变量 ALITA_REPAIR_AGENT，它的优先级高于这里。",
+  "_注意": "本文件不在 integrity_manifest.json 的签名清单里，改它不会让 INTEGRITY 变 FAIL。",
+  "cmd": "",
+  "timeout_sec": 600,
+  "note": ""
+}

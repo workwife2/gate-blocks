@@ -1,0 +1,102 @@
+{
+  "spec": "gate-blocks/1",
+  "note": "每块闸门都是独立积木：一个文件、一条命令、一个退出码。人数变了只改编制文件（team），不改这里的代码。",
+  "phase_order": ["before", "during", "handoff", "submit", "close"],
+  "phase_name": {
+    "before": "开工前：路径、仓库、唯一流程、放行凭证",
+    "during": "执行中：每次角色交接",
+    "handoff": "交接：源端与目的端哈希对得上",
+    "submit": "交卷：提交真实性、引用真实性",
+    "close": "收口：唯一当前指针、数据层真的学到"
+  },
+  "blocks": [
+    {
+      "id": "G2_REPO",
+      "name": "路径与仓库身份",
+      "file": "g2_repo.py",
+      "phase": "before",
+      "order": 10,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": ["{target}"],
+      "why": "路径或仓库错了，后面所有“文件存在”都可能是在错的盘上核的，那样的 PASS 比 FAIL 更危险"
+    },
+    {
+      "id": "G5_FLOW",
+      "name": "唯一现行流程",
+      "file": "g5_flow.py",
+      "phase": "before",
+      "order": 20,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": [],
+      "why": "只有知道这一轮按哪一版流程走，才谈得上“有没有按流程做”"
+    },
+    {
+      "id": "G1_START",
+      "name": "开工前放行凭证",
+      "file": "g1_start.py",
+      "phase": "before",
+      "order": 30,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": ["--card", "--decision", "--task"],
+      "why": "两次整张卡作废（F2-03C、ENV-01）都漏在这一处，代价最贵"
+    },
+    {
+      "id": "G6_HANDOFF",
+      "name": "交接不丢包",
+      "file": "g6_handoff.py",
+      "phase": "handoff",
+      "order": 40,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": ["--src", "--dst"],
+      "why": "F2-03C 的 v3 卡原文至今查不出在哪丢的，因为搬运这一步没留痕"
+    },
+    {
+      "id": "G3A_COMMIT",
+      "name": "提交真实性",
+      "file": "g3a_commit.py",
+      "phase": "submit",
+      "order": 50,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": ["--repo", "--receipt"],
+      "why": "14 份回执里写「提交状态」的是 0 份；写了「尚未提交」的那个仓库里早有提交"
+    },
+    {
+      "id": "G3B_REF",
+      "name": "引用真实性",
+      "file": "g3b_ref.py",
+      "phase": "submit",
+      "order": 60,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": ["--doc"],
+      "why": "结论要在盘上指出具体哪一行，还要证明那行就是你说的那段"
+    },
+    {
+      "id": "G4_CURRENT",
+      "name": "唯一当前指针",
+      "file": "g4_current.py",
+      "phase": "close",
+      "order": 70,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": [],
+      "why": "多版本合法，但程序和人必须知道哪一份算数"
+    },
+    {
+      "id": "G7_DATA",
+      "name": "数据层真的学到了",
+      "file": "g7_data.py",
+      "phase": "close",
+      "order": 80,
+      "must": true,
+      "args": ["--root", "{root}"],
+      "needs": ["{target}"],
+      "why": "其余七块闸管在不在对的盘、按不按流程、提交真不真，没有一块管「这次跑完结局落定了没有、权重动了没有」。缺了这一块，配置全对、权限给全、包也打好了，跑完 outcome 还是 unknown、权重一动不动，闸门却全 PASS —— 就是反复出现的「记录通、强化断」。"
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "gate": "G7_DATA",
+  "version": "1.0-wired",
+  "status": "已接线：g7_data.py v1.2.0 读这份卡判，一个库判一次。改 range 里的值就是改判据。",
+  "source": {
+    "file": "05_自动化/gates/g7_data.py",
+    "version_in_code": "1.2.0",
+    "lines": "264-297（旧 check，已改名 _legacy_check 留作对照）；判据原在 inspect_db 126-261",
+    "captured_at": "2026-12-14T01:08+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "最近这一次运行，到底学到了没有 —— 反馈落了地、权重真的动了、而且动的那份权重能指到本次运行头上",
+  "compose": {
+    "mode": "all",
+    "note": "九条全过才算学到。一个项目有多个库时，每个库各自判一次，任何一个库真坏（拦住）整体就判拦住。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "库不存在 / 打不开 / 没有 runs 表 / runs 空 / 权重表空 —— 这五档是「还没跑过」，在进卡前就返回，不进卡判。"
+  },
+  "table_it_reads": {
+    "runs": "每次运行的结局（outcome）和反馈是否落地（fed / feedback_applied）",
+    "edges / nodes": "weights 列（weight / pheromone），按各自 schema 默认值当初始值，偏离超过 EPS 算动过",
+    "feedback_snapshots / events": "本次运行留下的反馈痕迹，用来证明「动的权重是这次学到的」"
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 176,
+      "name": "runs 表里有 fed（或 feedback_applied）字段 —— 没有就根本证明不了反馈落过地",
+      "measure": { "kind": "string", "src": "{{extra.有fed字段}}" },
+      "range": { "kind": "empty", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.tables"
+    },
+    {
+      "id": "C2",
+      "line": 178,
+      "name": "反馈条数算得出来 —— 算不出来不能当成 0（那会变成一个假结论）",
+      "measure": { "kind": "string", "src": "{{extra.反馈算不出}}" },
+      "range": { "kind": "empty", "value": true },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.有fed字段}}", "note": "没有 fed 字段时这条不叠报" },
+      "evidence": "measured.dbs[库].sqlite_error"
+    },
+    {
+      "id": "C3",
+      "line": 180,
+      "name": "至少有一次反馈真的落了地（记录通、强化断 = 白跑）",
+      "measure": { "kind": "number", "src": "{{extra.反馈条数}}" },
+      "range": { "kind": "gte", "value": 1 },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.反馈可用}}" },
+      "evidence": "measured.dbs[库].runs"
+    },
+    {
+      "id": "C4",
+      "line": 196,
+      "name": "读得出最近一次运行是哪一条",
+      "measure": { "kind": "string", "src": "{{extra.读不出最近运行}}" },
+      "range": { "kind": "empty", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.dbs[库].latest_run"
+    },
+    {
+      "id": "C5",
+      "line": 197,
+      "name": "最近一次运行的结局不能还是 unknown —— 判定那一步没落地，权重怎么动都说明不了这次学到了什么",
+      "measure": { "kind": "string", "src": "{{extra.最近结局未定}}" },
+      "range": { "kind": "empty", "value": true },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.读得出最近运行}}", "note": "读不出运行时不叠报" },
+      "evidence": "measured.dbs[库].latest_run.outcome"
+    },
+    {
+      "id": "C6",
+      "line": 233,
+      "name": "edges 或 nodes 里找得到权重列 —— 找不到就没有「学到」这件事可谈",
+      "measure": { "kind": "string", "src": "{{extra.没有权重列}}" },
+      "range": { "kind": "empty", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.dbs[库].weights"
+    },
+    {
+      "id": "C7",
+      "line": 241,
+      "name": "至少有一行权重偏离了初始值（反馈落了但权重全平 = 加权重那一半没生效）",
+      "measure": { "kind": "number", "src": "{{extra.权重动过行数}}" },
+      "range": { "kind": "gte", "value": 1 },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.有权重列}}" },
+      "evidence": "measured.dbs[库].weights"
+    },
+    {
+      "id": "C8",
+      "line": 247,
+      "name": "反馈痕迹查得出来 —— 查不出来不能当成「这次没学到」",
+      "measure": { "kind": "string", "src": "{{extra.痕迹查不出}}" },
+      "range": { "kind": "empty", "value": true },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.可以查痕迹}}" },
+      "evidence": "measured.dbs[库].trace"
+    },
+    {
+      "id": "C9",
+      "line": 251,
+      "name": "动过的那份权重能指到最近这次运行的头上 —— 指不到只能说明「有人动过」，不能说明「这次学到了」",
+      "measure": { "kind": "string", "src": "{{extra.痕迹不在本次}}" },
+      "range": { "kind": "empty", "value": true },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.可以查痕迹}}" },
+      "evidence": "measured.dbs[库].trace.by"
+    }
+  ],
+  "why_these_forms": {
+    "note": "九条只用两种写法：问题描述必须为空、数一数够不够。这是 G7 的颗粒度。",
+    "forms": [
+      "问题描述必须为空 —— string + empty",
+      "至少一个 —— number + gte"
+    ]
+  },
+  "not_measurable": [
+    "「这次运行的质量算不算好」——只看有没有学到，不看学得对不对",
+    "「outcome 判得准不准」——那是别的闸门的事，G7 只核它有没有落成确定值"
+  ],
+  "changes_vs_legacy": [
+    "旧路遇到第一条毛病就返回，只报那一条；新路把该库所有毛病一次全列 —— 与 g4/g3a 同类，登记为显式语义变更",
+    "旧路把「权重表是空的」返回 NOT_SETUP；新路仍在进卡前返回 NOT_SETUP，结论不变，位置更明确",
+    "多库时旧路逐个取最严重；新路同样取最严重，但每个库的失败条件 id 各自留档"
+  ],
+  "open_decisions": [
+    "C3 的门槛是不是 1：若某工作流允许「先跑几次不落反馈」，可改 warn 或把门槛写成区间"
+  ]
+}

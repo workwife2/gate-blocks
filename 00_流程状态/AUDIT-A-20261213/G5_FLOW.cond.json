@@ -1,0 +1,148 @@
+{
+  "gate": "G5_FLOW",
+  "version": "1.0-wired",
+  "status": "已接线：g5_flow.py v1.1.0 读这份卡判。改 range 里的值就是改判据，代码不用动。",
+  "source": {
+    "file": "05_自动化/gates/g5_flow.py",
+    "version_in_code": "1.1.0",
+    "lines": "47-103（旧写死判据，改名 _legacy_check 留作对照）",
+    "captured_at": "2026-12-13T20:26+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "现在跑的到底是不是唯一那一份现行流程，而且是登记过的那一份",
+  "compose": {
+    "mode": "all",
+    "note": "五条全过才过。也可改 any / at_least(n)。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "一份 active_flow.json 都没有 = 未接入（3），不是不通过（1）。这两态不能混。"
+  },
+  "table_it_reads": {
+    "登记文件": "项目根下 3 层以内、名字叫 active_flow.json 的文件（跳过 .git/__pycache__/node_modules/_results）",
+    "必填字段": ["flow_id", "version", "file", "file_sha256", "effective_at"]
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 54,
+      "name": "现行流程登记恰好一份（多了就是有人又开了一套）",
+      "measure": {
+        "kind": "file_count",
+        "root": "{{root}}",
+        "name": "active_flow.json",
+        "max_depth": 3,
+        "skip_dirs": [".git", "__pycache__", "node_modules", "_results"]
+      },
+      "range": {
+        "kind": "equals",
+        "value": 1
+      },
+      "on_fail": "block",
+      "evidence": "measured.registries（份数）/ measured.found（哪几份）",
+      "note": "0 份时在进卡之前就返回未接入（NOT_SETUP），所以这条实际判的是「多于一份」。"
+    },
+    {
+      "id": "C2",
+      "line": 69,
+      "name": "登记必填字段齐全",
+      "measure": {
+        "kind": "object_keys",
+        "src": "{{extra.登记文件路径}}",
+        "only_nonempty": true
+      },
+      "range": {
+        "kind": "contains_all",
+        "value": ["flow_id", "version", "file", "file_sha256", "effective_at"]
+      },
+      "on_fail": "block",
+      "evidence": "measured.conds[1].actual（实际有哪些键）",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{extra.登记文件路径}}",
+        "note": "两份以上登记时不选任何一份来读，这条跳过，由 C1 拦"
+      }
+    },
+    {
+      "id": "C3",
+      "line": 80,
+      "name": "登记的现行流程文件在盘上",
+      "measure": {
+        "kind": "exists",
+        "path": "{{extra.现行文件绝对路径}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": true
+      },
+      "on_fail": "block",
+      "evidence": "measured.flow_file（登记写的那条路径）",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{extra.现行文件相对路径}}",
+        "note": "登记里 file 是空的，由 C2 的必填字段拦"
+      }
+    },
+    {
+      "id": "C4",
+      "line": 87,
+      "name": "登记哈希 == 盘上重算的哈希（防「登记 A 版、实际跑 B 版」）",
+      "measure": {
+        "kind": "sha256_file",
+        "path": "{{extra.现行文件绝对路径}}"
+      },
+      "range": {
+        "kind": "equals",
+        "value": "{{extra.登记哈希}}"
+      },
+      "on_fail": "block",
+      "evidence": "measured.sha256_actual / measured.sha256_registered（盘上只存前 16 位）",
+      "when": {
+        "kind": "all",
+        "items": [
+          { "kind": "nonempty", "src": "{{extra.现行文件相对路径}}" },
+          { "kind": "exists", "path": "{{extra.现行文件绝对路径}}" }
+        ],
+        "note": "文件不在时由 C3 拦，这条不重复报"
+      }
+    },
+    {
+      "id": "C5",
+      "line": 91,
+      "name": "现行流程不落在存档目录（存档只能追溯，不能当现行跑）",
+      "measure": {
+        "kind": "string",
+        "src": "{{extra.现行文件相对路径}}"
+      },
+      "range": {
+        "kind": "not_contains_any",
+        "value": ["存档", "archive", "_history", "old", "备份", "历史"]
+      },
+      "on_fail": "block",
+      "evidence": "measured.flow_file",
+      "note": "不看文件在不在，只要写的是存档路径就拦 —— 和旧判据一致。"
+    }
+  ],
+  "why_these_five_kinds": {
+    "note": "五种写法覆盖这五条，一条不重复。这也是「换工作流时能直接照搬」的那一层。",
+    "forms": [
+      "数一数有几份 —— file_count + equals",
+      "必填的都在 —— object_keys + contains_all",
+      "在 / 不在 —— exists + equals",
+      "重算哈希 == 登记 —— sha256_file + equals",
+      "一个黑名单词都不许命中 —— not_contains_any（路径先归一再比）"
+    ]
+  },
+  "not_measurable": [
+    "「这份流程写得好不好」—— 没有可读的变量",
+    "「谁有权改现行流程」—— 那是签名和人，不是盘上的数",
+    "「两套流程哪个更该跑」—— 这是选择，不是判定"
+  ],
+  "open_decisions": [
+    "C1 现在判「恰好一份」；要不要再收紧成「必须就在项目根，子目录里出现也算违规」",
+    "C4 比对的是全 64 位哈希；要不要改成只比前 16 位（现在盘上 measured 只留 16 位，判定用全量）",
+    "compose 现在是 all；要不要留 at_least 的口子给以后「七条里过五条」那类门"
+  ]
+}

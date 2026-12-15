@@ -1,0 +1,197 @@
+{
+  "gate": "G2_REPO",
+  "version": "1.0-wired",
+  "status": "已接线：g2_repo.py v1.2.0 读这份卡判。改 range 里的值就是改判据，代码不用动。",
+  "source": {
+    "file": "05_自动化/gates/g2_repo.py",
+    "version_in_code": "1.2.0",
+    "lines": "59-130（旧写死判据，改名 _legacy_check 留作对照）",
+    "captured_at": "2026-12-14T00:57+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "这次跑的是不是在同一块盘、同一个仓库里；路径有没有跑出项目根、踩进禁区",
+  "compose": {
+    "mode": "all",
+    "note": "11 条全过才过。前提不满足的条不参与合成。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "这道门没有未接入态：根不对就是不该跑，一律 FAIL。"
+  },
+  "table_it_reads": {
+    "根": "--root 给的绝对路径",
+    "任务目录": "--run-dir 给的路径（可空）",
+    "目标": "--target 给的路径列表（可空）",
+    "卡声明的根": "--card-root 给的路径（可空）",
+    "禁区表": "_lib.FORBIDDEN 三条 + 盘符根"
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 65,
+      "name": "根存在",
+      "measure": { "kind": "exists", "path": "{{root}}" },
+      "range": { "kind": "equals", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.conds[0].actual",
+      "note": "根都不存在，后面的都不适用 —— 这也是旧路提前返回的那一支。"
+    },
+    {
+      "id": "C2",
+      "line": 67,
+      "name": "根是目录（不是文件、不是盘符）",
+      "measure": { "kind": "is_dir", "path": "{{root}}" },
+      "range": { "kind": "equals", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.conds[1].actual",
+      "when": { "kind": "exists", "path": "{{root}}", "note": "根不存在由 C1 拦，这条不重复报" }
+    },
+    {
+      "id": "C3",
+      "line": 74,
+      "name": "根不踩禁区（程序目录 / 系统目录 / 盘符根）",
+      "measure": { "kind": "forbidden_hit", "path": "{{root}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds[2].actual（命中哪条禁区）",
+      "when": { "kind": "is_dir", "path": "{{root}}", "note": "根不是目录时由 C1/C2 拦" }
+    },
+    {
+      "id": "C4",
+      "line": 81,
+      "name": "给了任务目录，它就必须在盘上",
+      "measure": { "kind": "exists", "path": "{{extra.run_dir_abs}}" },
+      "range": { "kind": "equals", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.conds[3].actual",
+      "when": {
+        "kind": "all",
+        "items": [
+          { "kind": "is_dir", "path": "{{root}}" },
+          { "kind": "nonempty", "src": "{{extra.run_dir}}" }
+        ],
+        "note": "没给 --run-dir 这条不适用；根不合法由 C1/C2 拦"
+      }
+    },
+    {
+      "id": "C5",
+      "line": 83,
+      "name": "任务目录在项目根之内",
+      "measure": { "kind": "within", "path": "{{extra.run_dir_abs}}", "base": "{{root}}" },
+      "range": { "kind": "equals", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.conds[4].actual",
+      "when": {
+        "kind": "all",
+        "items": [
+          { "kind": "is_dir", "path": "{{root}}" },
+          { "kind": "nonempty", "src": "{{extra.run_dir}}" },
+          { "kind": "exists", "path": "{{extra.run_dir_abs}}" }
+        ],
+        "note": "目录不在盘上由 C4 拦，这条不重复报"
+      }
+    },
+    {
+      "id": "C6",
+      "line": 90,
+      "name": "串联时必须给目标路径（一个都不给等于没核任何路径）",
+      "measure": { "kind": "number", "src": "{{extra.target_count}}" },
+      "range": { "kind": "gte", "value": 1 },
+      "on_fail": "block",
+      "evidence": "measured.targets（目标个数）",
+      "when": {
+        "kind": "all",
+        "items": [
+          { "kind": "is_dir", "path": "{{root}}" },
+          { "kind": "is_true", "src": "{{extra.require_target}}" }
+        ],
+        "note": "单跑时不要求给目标；只有串在流程里才要求"
+      }
+    },
+    {
+      "id": "C7",
+      "line": 92,
+      "name": "根在某个 git 仓库里（不在仓库里就没法证明这些路径属于谁）",
+      "measure": { "kind": "git_root", "path": "{{root}}" },
+      "range": { "kind": "nonempty", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.root_git（算出来的仓库根）",
+      "when": { "kind": "is_dir", "path": "{{root}}" }
+    },
+    {
+      "id": "C8",
+      "line": 99,
+      "name": "每个目标都在项目根之内（出界的一个都不许）",
+      "measure": { "kind": "paths_outside", "items": "{{extra.targets}}", "base": "{{root}}" },
+      "range": { "kind": "empty" },
+      "on_fail": "block",
+      "evidence": "measured.conds[7].actual（出界的那几个）",
+      "when": { "kind": "is_dir", "path": "{{root}}" },
+      "note": "量化，不是循环：判的是「出界的集合为空」。"
+    },
+    {
+      "id": "C9",
+      "line": 102,
+      "name": "每个目标都在盘上（在根内却找不到的那些一个都不许）",
+      "measure": { "kind": "paths_missing", "items": "{{extra.targets}}", "base": "{{root}}", "only_within": true },
+      "range": { "kind": "empty" },
+      "on_fail": "block",
+      "evidence": "measured.conds[8].actual（找不到的那几个）",
+      "when": { "kind": "is_dir", "path": "{{root}}" },
+      "note": "only_within=true：出界的那些由 C8 报，这条不重复报。"
+    },
+    {
+      "id": "C10",
+      "line": 110,
+      "name": "每个目标所属的仓库就是项目根那个仓库（跑错仓）",
+      "measure": { "kind": "paths_other_git", "items": "{{extra.targets}}", "base": "{{root}}", "only_within": true },
+      "range": { "kind": "empty" },
+      "on_fail": "block",
+      "evidence": "measured.conds[9].actual（属于别的仓库的那几个）",
+      "when": { "kind": "is_dir", "path": "{{root}}" },
+      "note": "根不在任何仓库里时返回空，由 C7 拦。"
+    },
+    {
+      "id": "C11",
+      "line": 122,
+      "name": "流程卡声明的根和实际根是同一个真实路径",
+      "measure": { "kind": "same_path", "a": "{{extra.card_root_abs}}", "b": "{{root}}" },
+      "range": { "kind": "equals", "value": true },
+      "on_fail": "block",
+      "evidence": "measured.card_root",
+      "when": {
+        "kind": "all",
+        "items": [
+          { "kind": "is_dir", "path": "{{root}}" },
+          { "kind": "nonempty", "src": "{{extra.card_root_abs}}" }
+        ],
+        "note": "没给 --card-root 这条不适用"
+      }
+    }
+  ],
+  "why_these_kinds": {
+    "note": "这张卡用到 7 种取值、4 种比较。新增的 5 种是 g2 特有的，已在引擎里各补一条测试。",
+    "forms": [
+      "在 / 不存在 —— exists + equals",
+      "是不是目录 —— is_dir + equals",
+      "在不在根之内 —— within + equals",
+      "踩不踩禁区 —— forbidden_hit + nonempty(false)",
+      "在哪个仓库 —— git_root + nonempty(true)",
+      "两个路径是不是同一个 —— same_path + equals",
+      "一堆路径里出界的 —— paths_outside + empty",
+      "一堆路径里找不到的 —— paths_missing + empty",
+      "一堆路径里跑错仓的 —— paths_other_git + empty",
+      "数一数够不够 —— number + gte"
+    ]
+  },
+  "not_measurable": [
+    "「这个仓库该不该用来做实验」—— 那是人定的，不是盘上的数",
+    "「跑错仓会有什么后果」—— 后果不是判据"
+  ],
+  "open_decisions": [
+    "C9/C10 用了 only_within，等于让 C8 负责「出界」、C9 负责「缺文件」，两类不重叠；若以后想让两条都报全量，把 only_within 改成 false",
+    "C6 只在 require_target 为真时判；单跑永远不要求给目标，这是旧路本来的意思"
+  ]
+}

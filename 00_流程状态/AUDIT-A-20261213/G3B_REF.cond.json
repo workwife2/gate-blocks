@@ -1,0 +1,113 @@
+{
+  "gate": "G3B_REF",
+  "version": "1.0-wired",
+  "status": "已接线：g3b_ref.py v1.2.0 读这份卡判。改 range 里的值就是改判据，代码不用动。",
+  "source": {
+    "file": "05_自动化/gates/g3b_ref.py",
+    "version_in_code": "1.2.0",
+    "lines": "83-165（旧写死判据，已改名 _legacy_check 留作对照）",
+    "captured_at": "2026-12-14T00:32+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "交卷里每一条「路径:行号」引用，是不是真能在盘上核到那一行，并且能证明引的就是那段字",
+  "compose": {
+    "mode": "all",
+    "note": "七条全过才过。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "没给交卷文件、或文件不存在 = 未接入（3），不是不通过（1）。"
+  },
+  "table_it_reads": {
+    "引用形式": "路径:行号，路径里必须含 . / \\ 之一（这样 20:30 这种时间不会被误抓）",
+    "证据形式": "同一行附 must_contain=<原文片段> 或 sha256=<64位>，两样至少一样",
+    "解析顺序": "文件在不在 → 行号在不在范围内 → 那行是不是空的 → 有没有带证据 → 片段对不对 → 哈希对不对",
+    "短路": "前一步不成立就不再往下核这一处引用（文件都不在，谈不上行号）"
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 107,
+      "name": "至少得有一处「文件:行号」引用（一条都没有，这份交卷里的结论全部不可核）",
+      "measure": { "kind": "number", "src": "{{extra.引用条数}}" },
+      "range": { "kind": "between", "value": [1, 1000000] },
+      "on_fail": "block",
+      "evidence": "measured.refs（引用条数）"
+    },
+    {
+      "id": "C2",
+      "line": 121,
+      "name": "引用的文件在盘上（指向的东西不存在，这处引用就是空的）",
+      "measure": { "kind": "string", "src": "{{extra.引用文件不在盘上}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C2 那一行的 actual"
+    },
+    {
+      "id": "C3",
+      "line": 126,
+      "name": "行号落在文件总行数之内",
+      "measure": { "kind": "string", "src": "{{extra.行号超范围}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C3 那一行的 actual"
+    },
+    {
+      "id": "C4",
+      "line": 129,
+      "name": "引的那一行不是空的（空行指了也证明不了东西）",
+      "measure": { "kind": "string", "src": "{{extra.引的是空行}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C4 那一行的 actual"
+    },
+    {
+      "id": "C5",
+      "line": 134,
+      "name": "每处引用都带了证据（must_contain 片段或 sha256，两样至少一样）",
+      "measure": { "kind": "string", "src": "{{extra.引用没带证据}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C5 那一行的 actual",
+      "note": "把这条改成 on_fail=warn 就等于允许裸引用；改成 off 就完全不查。改卡不改代码。"
+    },
+    {
+      "id": "C6",
+      "line": 141,
+      "name": "must_contain 写的片段，真的在那一行里",
+      "measure": { "kind": "string", "src": "{{extra.must片段不符}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C6 那一行的 actual"
+    },
+    {
+      "id": "C7",
+      "line": 148,
+      "name": "登记的 sha256 等于盘上文件实际哈希（防「登记 A 版、盘上已是 B 版」）",
+      "measure": { "kind": "string", "src": "{{extra.哈希不符}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "inputs（算过的文件哈希）"
+    }
+  ],
+  "why_these_forms": {
+    "note": "七条只用两种写法：数一数够不够、坏清单是不是空的。这是 G3B 的颗粒度，不是通用模板。",
+    "forms": [
+      "至少一处 —— number + between",
+      "问题清单必须为空 —— string + nonempty(false)"
+    ]
+  },
+  "not_measurable": [
+    "「这一行在语义上是否真的支持那个结论」——不是程序能判的，只有读全文的人判得了",
+    "「引用该不该写成这个格式」——那是写作规范，不是盘上事实"
+  ],
+  "changes_vs_legacy": [
+    "旧路 reasons[:6] 只报前 6 条，新路全给 —— 与 g4 同类，登记为显式语义变更",
+    "旧路原因按「逐处引用」顺序列，新路按「判据类型」聚合 —— 条数可能不同，判定结论一致"
+  ],
+  "open_decisions": [
+    "C5 现在是 block；若工作流里允许「只指行号」这种弱引用，可改 warn，不拦只记"
+  ]
+}

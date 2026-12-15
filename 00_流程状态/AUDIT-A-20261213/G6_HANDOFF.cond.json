@@ -1,0 +1,122 @@
+{
+  "gate": "G6_HANDOFF",
+  "version": "1.0-wired",
+  "status": "已接线：g6_handoff.py v2.1.0 读这份卡判。改 on_fail 就是改严宽，代码不用动。",
+  "source": {
+    "file": "05_自动化/gates/g6_handoff.py",
+    "version_in_code": "2.1.0",
+    "lines": "88-179（旧写死判据，已改名 _legacy_check 留作对照）",
+    "captured_at": "2026-12-14T00:52+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "这一次交接（角色换手、文件从源搬到目的）在盘上有没有留下一条接得上、改不动的证据链",
+  "compose": {
+    "mode": "all",
+    "note": "八条全过才过。任何一环被动过，链就断在这条判据上。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "--root 不是目录、事件读不了 = 1（旧行为，未改）；一条留痕都没有 = 3（未接入，不是失败）。"
+  },
+  "table_it_reads": {
+    "事件链位置": "<run-dir>/handoffs/*.json，一环比一个文件；没有链目录才退到旧的单份 handoff.json",
+    "排序": "按 sequence 字段升序，不看文件名",
+    "每环必填": "handoff_id / from_stage / to_stage / actor / source_path / source_sha256 / source_size / dest_path / dest_sha256 / dest_size / at / event_sha256 共 12 个字段",
+    "只在最后一环核盘": "前面各环核的是「凭证自洽」，最后一环另外核「此刻盘上的两个文件还是不是登记的那一份」——因为在途状态只有末环还在动"
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 113,
+      "name": "序号从 1 连续到 N（中间被删就断）",
+      "measure": { "kind": "string", "src": "{{extra.序号断了}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.sequences（实有序号数组）"
+    },
+    {
+      "id": "C2",
+      "line": 118,
+      "name": "每一环的 12 个必填字段都有内容",
+      "measure": { "kind": "string", "src": "{{extra.缺字段}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C2 那一行的 actual"
+    },
+    {
+      "id": "C3",
+      "line": 121,
+      "name": "每环 event_sha256 与本环内容自洽（凭证本身被改就对不上）",
+      "measure": { "kind": "string", "src": "{{extra.凭证被改}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C3 那一行的 actual"
+    },
+    {
+      "id": "C4",
+      "line": 124,
+      "name": "每环源与目的 sha256 一致（搬过去必须还是同一个东西）",
+      "measure": { "kind": "string", "src": "{{extra.源目不同}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C4 那一行的 actual"
+    },
+    {
+      "id": "C5",
+      "line": 128,
+      "name": "每环源与目的字节数一致",
+      "measure": { "kind": "string", "src": "{{extra.大小不同}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C5 那一行的 actual"
+    },
+    {
+      "id": "C6",
+      "line": 132,
+      "name": "每环 prev_event_sha256 等于上一环的 event_sha256（第一环为空）",
+      "measure": { "kind": "string", "src": "{{extra.prev接不上}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C6 那一行的 actual",
+      "note": "把这条改成 on_fail=warn 就变成「只记不拦」；改成 off 等于整条不查。改卡不改代码。"
+    },
+    {
+      "id": "C7",
+      "line": 144,
+      "name": "末环的源文件此刻还在盘上，哈希与大小都对得上（交接后被删或改过就拦）",
+      "measure": { "kind": "string", "src": "{{extra.末环源问题}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.source_sha_actual（此刻算出的源哈希前 16 位）与 inputs"
+    },
+    {
+      "id": "C8",
+      "line": 159,
+      "name": "末环的目的端文件此刻还在盘上，哈希与大小都对得上（搬丢了就拦）",
+      "measure": { "kind": "string", "src": "{{extra.末环目的问题}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.dest_sha_actual（此刻算出的目的哈希前 16 位）与 inputs"
+    }
+  ],
+  "why_these_forms": {
+    "note": "八条只用一种写法：问题清单必须为空。这是 G6 的颗粒度，不是通用模板。",
+    "forms": [
+      "问题清单必须为空 —— string + nonempty(false)"
+    ]
+  },
+  "not_measurable": [
+    "「搬过去的这份文件在语义上是不是该搬的那份」——程序只知道两端字节一样，不知道内容该不该是它",
+    "「最后一环之后还会不会再搬」——在途状态只有此刻，判不了下一步"
+  ],
+  "changes_vs_legacy": [
+    "沿用旧路 reasons[:8] 上限（旧代码 L177）。g4 已批准取消这条上限，g6 未获批，本轮原样保留，登记待批。",
+    "旧路按「逐环逐检查」顺序列原因，新路按判据过滤后保持同一发生顺序 —— 条数可能不同，判定结论一致。"
+  ],
+  "open_decisions": [
+    "C1 序号断 → 是否同时算 C6 指针断（现在两条各报各的，因为它俩是两种不同的动手方式：删 vs 插）",
+    "reasons[:8] 上限是否跟 g4 一样取消，待批"
+  ]
+}

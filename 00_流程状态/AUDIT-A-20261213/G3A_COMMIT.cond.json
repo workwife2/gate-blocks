@@ -1,0 +1,140 @@
+{
+  "gate": "G3A_COMMIT",
+  "version": "1.0-wired",
+  "status": "已接线：g3a_commit.py v1.2.0 读这份卡判。改 range 里的值就是改判据，代码不用动。",
+  "source": {
+    "file": "05_自动化/gates/g3a_commit.py",
+    "version_in_code": "1.2.0",
+    "lines": "56-149（旧写死判据，已改名 _legacy_check 留作对照）",
+    "captured_at": "2026-12-14T01:10+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "回执上写的那个提交号，是不是真的在这个仓库里、真的在这条历史上，而且这次提交真的动了它说的那些文件",
+  "compose": {
+    "mode": "all",
+    "note": "九条全过才过。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "没有执行回执 = 未接入（3），不是不通过（1）。"
+  },
+  "table_it_reads": {
+    "回执": "执行回执.md 或 exec.md，或 --receipt 指定的文件",
+    "字段": "「提交状态」一行里写 40 位提交号；「改动文件」一行里写文件名",
+    "真值判法": "提交号必须过 git cat-file -e <sha>^{commit}（对象真在库里）和 git merge-base --is-ancestor <sha> HEAD（真在这条历史上）",
+    "改动文件判法": "由 git diff-tree --root 说了算，不由回执自己说",
+    "物理依赖": "仓库不存在或不是 git 仓库时，提交号无从核 —— C3/C4/C9 标 skip，只报 C5/C6"
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 72,
+      "name": "回执里有「提交状态」这一行（没有的话事后没法核到底提交了没有）",
+      "measure": { "kind": "number", "src": "{{extra.提交状态行数}}" },
+      "range": { "kind": "between", "value": [1, 100000] },
+      "on_fail": "block",
+      "evidence": "measured.field_lines"
+    },
+    {
+      "id": "C2",
+      "line": 100,
+      "name": "回执里至少有一个 40 位提交号（一个都没有，提交这件事不可核）",
+      "measure": { "kind": "number", "src": "{{extra.提交号个数}}" },
+      "range": { "kind": "between", "value": [1, 100000] },
+      "on_fail": "block",
+      "evidence": "measured.shas"
+    },
+    {
+      "id": "C3",
+      "line": 104,
+      "name": "每个提交号都在仓库的对象库里（git cat-file 找得到）",
+      "measure": { "kind": "string", "src": "{{extra.对象库里没有}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.能核提交号}}" },
+      "evidence": "measured.conds 里 C3 那一行的 actual"
+    },
+    {
+      "id": "C4",
+      "line": 108,
+      "name": "每个提交号都在当前这条历史上（是 HEAD 的祖先）",
+      "measure": { "kind": "string", "src": "{{extra.不在当前历史上}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "when": { "kind": "is_true", "src": "{{extra.能核提交号}}" },
+      "evidence": "measured.conds 里 C4 那一行的 actual"
+    },
+    {
+      "id": "C5",
+      "line": 77,
+      "name": "回执说的仓库路径在盘上存在",
+      "measure": { "kind": "string", "src": "{{extra.仓库不存在}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.repo"
+    },
+    {
+      "id": "C6",
+      "line": 80,
+      "name": "这个路径真的是一个 git 仓库（不是普通文件夹）",
+      "measure": { "kind": "string", "src": "{{extra.不是git仓库}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.repo_top"
+    },
+    {
+      "id": "C7",
+      "line": 86,
+      "name": "回执说「尚未提交/被拒绝」时，仓库里不能已经有提交（有就是回执过期没改）",
+      "measure": { "kind": "string", "src": "{{extra.回执说未提交但仓库有提交}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds 里 C7 那一行的 actual"
+    },
+    {
+      "id": "C8",
+      "line": 127,
+      "name": "回执登记了「改动文件」（不登记就查不出这次提交到底动了哪些文件）",
+      "measure": { "kind": "number", "src": "{{extra.改动文件条数}}" },
+      "range": { "kind": "between", "value": [1, 100000] },
+      "on_fail": "block",
+      "evidence": "measured.changed_declared"
+    },
+    {
+      "id": "C9",
+      "line": 142,
+      "name": "回执说改了的每个文件，真在这个提交的改动清单里",
+      "measure": { "kind": "string", "src": "{{extra.声明文件不在提交里}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "when": {
+        "kind": "all",
+        "items": [
+          { "kind": "is_true", "src": "{{extra.能核提交号}}" }
+        ]
+      },
+      "evidence": "measured.changed_actual"
+    }
+  ],
+  "why_these_forms": {
+    "note": "九条只用两种写法：数一数够不够、坏清单是不是空的。这是 G3A 的颗粒度，不是通用模板。",
+    "forms": [
+      "至少一个 —— number + between",
+      "问题清单必须为空 —— string + nonempty(false)"
+    ]
+  },
+  "not_measurable": [
+    "「回执里那段话是不是人话、说得对不对」——那是文字质量，不是盘上事实",
+    "「提交信息有没有写清做了什么」——git 里存着，但算不算写清是人的判断"
+  ],
+  "changes_vs_legacy": [
+    "旧路遇到「仓库不存在 / 不是 git 仓库」就立即返回、不再往下核；新路照样 skip 掉 C3/C4/C9 并只报 C5/C6 —— 结论一致，只是原因写得更明确",
+    "旧路一个提交号失败就 continue 到下一个；新路把每个失败的提交号全列出来 —— 与 g4 同类，登记为显式语义变更",
+    "旧路没有 6/8 条截断，这一门不存在截断差异"
+  ],
+  "open_decisions": [
+    "C7 只在回执出现「未提交/被拒绝」字样时才有意义；若工作流里允许这种回执存在，可改 warn，只记不拦"
+  ]
+}

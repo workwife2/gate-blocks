@@ -1,0 +1,118 @@
+{
+  "gate": "G4_CURRENT",
+  "version": "1.0-wired",
+  "status": "已接线：g4_current.py v1.2.0 读这份卡判。改 range 里的值就是改判据，代码不用动。",
+  "source": {
+    "file": "05_自动化/gates/g4_current.py",
+    "version_in_code": "1.2.0",
+    "lines": "72-168（旧写死判据，已改名 _legacy_check 留作对照）",
+    "captured_at": "2026-12-13T22:45+08:00",
+    "engine": "05_自动化/gates/cond_engine.py"
+  },
+  "question": "每个卡号到底哪一版算当前有效版，登记的和盘上的是不是同一份",
+  "compose": {
+    "mode": "all",
+    "note": "七条全过才过。已批准语义变更：失败原因不再截断到前 8 条，全给。"
+  },
+  "exit": {
+    "pass": 0,
+    "fail": 1,
+    "not_setup": 3,
+    "note": "没有清单、盘上也一个 CURRENT.json 都没有 = 未接入（3），不是不通过（1）。"
+  },
+  "table_it_reads": {
+    "指针文件": "项目根下 4 层以内、名字叫 CURRENT.json 的文件（跳过 .git/__pycache__/node_modules/_results）",
+    "必填字段": ["card_id", "current_file", "file_sha256", "updated_at"]
+  },
+  "conds": [
+    {
+      "id": "C1",
+      "line": 111,
+      "name": "给了清单时，盘上至少得有一个当前指针",
+      "measure": { "kind": "number", "src": "{{extra.指针份数}}" },
+      "range": { "kind": "between", "value": [1, 1000000] },
+      "on_fail": "block",
+      "evidence": "measured.pointers（份数）/ measured.found（哪几份）",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{extra.清单给没给}}",
+        "note": "没给清单时 0 份在进卡之前就返回未接入（NOT_SETUP）"
+      }
+    },
+    {
+      "id": "C2",
+      "line": 92,
+      "name": "清单上每个卡目录都必须有 CURRENT.json（没登记的正是最该拦的）",
+      "measure": { "kind": "string", "src": "{{extra.清单缺失指针}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.cards_listed / measured.cards_missing_pointer",
+      "when": {
+        "kind": "nonempty",
+        "src": "{{extra.清单给没给}}",
+        "note": "没给清单这条不判"
+      }
+    },
+    {
+      "id": "C3",
+      "line": 128,
+      "name": "同一卡号只能有一份当前指针（多份 = 两个当前 = 没有当前）",
+      "measure": { "kind": "string", "src": "{{extra.重复卡号}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.cards（卡号数）/ measured.cards_ok（全对的卡号数）"
+    },
+    {
+      "id": "C4",
+      "line": 135,
+      "name": "指针文件读得出来（坏 JSON 等于没有指针）",
+      "measure": { "kind": "string", "src": "{{extra.指针读不了}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds[3].actual（读不了的清单）"
+    },
+    {
+      "id": "C5",
+      "line": 138,
+      "name": "必填字段齐全：card_id / current_file / file_sha256 / updated_at",
+      "measure": { "kind": "string", "src": "{{extra.缺字段项}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds[4].actual（缺字段的清单）"
+    },
+    {
+      "id": "C6",
+      "line": 148,
+      "name": "指针指向的文件在盘上（指向的东西没了，这一版就是空指针）",
+      "measure": { "kind": "string", "src": "{{extra.指向文件不存在}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "measured.conds[5].actual"
+    },
+    {
+      "id": "C7",
+      "line": 153,
+      "name": "重算哈希 == 登记哈希（防「登记 A 版、盘上已是 B 版」）",
+      "measure": { "kind": "string", "src": "{{extra.哈希不符项}}" },
+      "range": { "kind": "nonempty", "value": false },
+      "on_fail": "block",
+      "evidence": "inputs（算过的文件哈希）"
+    }
+  ],
+  "why_these_forms": {
+    "note": "七条只用两种写法：数一数够不够、坏清单是不是空的。这是 G4 的颗粒度，不是通用模板。",
+    "forms": [
+      "至少一份 —— number + between",
+      "问题清单必须为空 —— string + nonempty(false)"
+    ]
+  },
+  "not_measurable": [
+    "「哪一版内容更好」——没有可读的变量",
+    "「谁允许改这张卡」——那是签名和人",
+    "「清单本身写得全不全」——清单是人给的，程序只能照单核"
+  ],
+  "open_decisions": [
+    "C7 现在用全 64 位哈希比对；要不要只比前 12 位（盘上报告只显示前 12 位）",
+    "重复卡号现在按 card_id 分组，读不出 card_id 时用目录名兜底；要不要改成按目录名分组"
+  ]
+}

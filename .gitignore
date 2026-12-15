@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.pyo
+_results/
+证据_*/
+*.log
+*.bak*
+.DS_Store
+Thumbs.db

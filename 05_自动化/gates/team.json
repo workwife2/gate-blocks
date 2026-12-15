@@ -1,0 +1,19 @@
+{
+  "spec": "team/1",
+  "note": "当前这一轮按几人干活就在这里写。roles 有几项就是几个人；人变了只改这个文件，不改代码。",
+  "people": 3,
+  "roles": [
+    {
+      "id": "开工的人",
+      "owns": ["G2_REPO", "G5_FLOW", "G1_START"]
+    },
+    {
+      "id": "执行的人",
+      "owns": ["G6_HANDOFF", "G3A_COMMIT"]
+    },
+    {
+      "id": "收口的人",
+      "owns": ["G3B_REF", "G4_CURRENT", "G7_DATA"]
+    }
+  ]
+}

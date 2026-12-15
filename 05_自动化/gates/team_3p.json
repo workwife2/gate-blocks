@@ -1,0 +1,19 @@
+{
+  "spec": "team/1",
+  "note": "三个人：开工、执行、收口各一人。交卷那两块同阶段、两个人分头跑，可以并行。",
+  "people": 3,
+  "roles": [
+    {
+      "id": "开工的人",
+      "owns": ["G2_REPO", "G5_FLOW", "G1_START"]
+    },
+    {
+      "id": "执行的人",
+      "owns": ["G6_HANDOFF", "G3A_COMMIT"]
+    },
+    {
+      "id": "收口的人",
+      "owns": ["G3B_REF", "G4_CURRENT", "G7_DATA"]
+    }
+  ]
+}
